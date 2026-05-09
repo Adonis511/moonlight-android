@@ -2,6 +2,7 @@ package com.limelight;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
@@ -20,6 +21,7 @@ import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.SpinnerDialog;
+import com.limelight.utils.TvOptionSheet;
 import com.limelight.utils.UiHelper;
 
 import android.app.Activity;
@@ -34,19 +36,13 @@ import android.graphics.drawable.BitmapDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
-import android.view.ContextMenu;
-import android.view.Menu;
-import android.view.MenuItem;
 import android.view.View;
-import android.view.ContextMenu.ContextMenuInfo;
 import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.AdapterView.OnItemClickListener;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.widget.AdapterView.AdapterContextMenuInfo;
-
 import org.xmlpull.v1.XmlPullParserException;
 
 public class AppView extends Activity implements AdapterFragmentCallbacks {
@@ -388,120 +384,127 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
         stopComputerUpdates();
     }
 
-    @Override
-    public void onCreateContextMenu(ContextMenu menu, View v, ContextMenuInfo menuInfo) {
-        super.onCreateContextMenu(menu, v, menuInfo);
+    /**
+     * List-style dialog (D-pad / remote friendly) instead of a floating context menu,
+     * which is unreliable on some projector/TV devices.
+     */
+    private void showAppOptionsMenu(final int position, final View itemView) {
+        if (appGridAdapter == null) {
+            return;
+        }
 
-        AdapterContextMenuInfo info = (AdapterContextMenuInfo) menuInfo;
-        AppObject selectedApp = (AppObject) appGridAdapter.getItem(info.position);
-
-        menu.setHeaderTitle(selectedApp.app.getAppName());
+        final AppObject selectedApp = (AppObject) appGridAdapter.getItem(position);
+        ArrayList<String> labels = new ArrayList<>();
+        final ArrayList<Integer> actions = new ArrayList<>();
 
         if (lastRunningAppId != 0) {
             if (lastRunningAppId == selectedApp.app.getAppId()) {
-                menu.add(Menu.NONE, START_OR_RESUME_ID, 1, getResources().getString(R.string.applist_menu_resume));
-                menu.add(Menu.NONE, QUIT_ID, 2, getResources().getString(R.string.applist_menu_quit));
-            }
-            else {
-                menu.add(Menu.NONE, START_WITH_QUIT, 1, getResources().getString(R.string.applist_menu_quit_and_start));
+                labels.add(getString(R.string.applist_menu_resume));
+                actions.add(START_OR_RESUME_ID);
+                labels.add(getString(R.string.applist_menu_quit));
+                actions.add(QUIT_ID);
+            } else {
+                labels.add(getString(R.string.applist_menu_quit_and_start));
+                actions.add(START_WITH_QUIT);
             }
         }
 
-        // Only show the hide checkbox if this is not the currently running app or it's already hidden
         if (lastRunningAppId != selectedApp.app.getAppId() || selectedApp.isHidden) {
-            MenuItem hideAppItem = menu.add(Menu.NONE, HIDE_APP_ID, 3, getResources().getString(R.string.applist_menu_hide_app));
-            hideAppItem.setCheckable(true);
-            hideAppItem.setChecked(selectedApp.isHidden);
+            labels.add(selectedApp.isHidden
+                    ? getString(R.string.applist_menu_show_app)
+                    : getString(R.string.applist_menu_hide_app));
+            actions.add(HIDE_APP_ID);
         }
 
-        menu.add(Menu.NONE, VIEW_DETAILS_ID, 4, getResources().getString(R.string.applist_menu_details));
+        labels.add(getString(R.string.applist_menu_details));
+        actions.add(VIEW_DETAILS_ID);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // Only add an option to create shortcut if box art is loaded
-            // and when we're in grid-mode (not list-mode).
-            ImageView appImageView = info.targetView.findViewById(R.id.grid_image);
+            ImageView appImageView = itemView.findViewById(R.id.grid_image);
             if (appImageView != null) {
-                // We have a grid ImageView, so we must be in grid-mode
-                BitmapDrawable drawable = (BitmapDrawable)appImageView.getDrawable();
+                BitmapDrawable drawable = (BitmapDrawable) appImageView.getDrawable();
                 if (drawable != null && drawable.getBitmap() != null) {
-                    // We have a bitmap loaded too
-                    menu.add(Menu.NONE, CREATE_SHORTCUT_ID, 5, getResources().getString(R.string.applist_menu_scut));
+                    labels.add(getString(R.string.applist_menu_scut));
+                    actions.add(CREATE_SHORTCUT_ID);
                 }
             }
         }
+
+        final int n = labels.size();
+        final String[] labelArr = labels.toArray(new String[n]);
+        final Runnable[] callbacks = new Runnable[n];
+        for (int i = 0; i < n; i++) {
+            final int actionId = actions.get(i);
+            callbacks[i] = new Runnable() {
+                @Override
+                public void run() {
+                    handleAppMenuSelection(actionId, position, itemView);
+                }
+            };
+        }
+
+        TvOptionSheet.show(this, selectedApp.app.getAppName(), null, labelArr, callbacks,
+                getString(R.string.applist_menu_cancel), null);
     }
 
-    @Override
-    public void onContextMenuClosed(Menu menu) {
-    }
-
-    @Override
-    public boolean onContextItemSelected(MenuItem item) {
-        AdapterContextMenuInfo info = (AdapterContextMenuInfo) item.getMenuInfo();
-        final AppObject app = (AppObject) appGridAdapter.getItem(info.position);
-        switch (item.getItemId()) {
+    private void handleAppMenuSelection(int itemId, int position, View itemView) {
+        final AppObject app = (AppObject) appGridAdapter.getItem(position);
+        switch (itemId) {
             case START_WITH_QUIT:
-                // Display a confirmation dialog first
                 UiHelper.displayQuitConfirmationDialog(this, new Runnable() {
                     @Override
                     public void run() {
                         ServerHelper.doStart(AppView.this, app.app, computer, managerBinder);
                     }
                 }, null);
-                return true;
+                break;
 
             case START_OR_RESUME_ID:
-                // Resume is the same as start for us
                 ServerHelper.doStart(AppView.this, app.app, computer, managerBinder);
-                return true;
+                break;
 
             case QUIT_ID:
-                // Display a confirmation dialog first
                 UiHelper.displayQuitConfirmationDialog(this, new Runnable() {
                     @Override
                     public void run() {
                         suspendGridUpdates = true;
                         ServerHelper.doQuit(AppView.this, computer,
                                 app.app, managerBinder, new Runnable() {
-                            @Override
-                            public void run() {
-                                // Trigger a poll immediately
-                                suspendGridUpdates = false;
-                                if (poller != null) {
-                                    poller.pollNow();
-                                }
-                            }
-                        });
+                                    @Override
+                                    public void run() {
+                                        suspendGridUpdates = false;
+                                        if (poller != null) {
+                                            poller.pollNow();
+                                        }
+                                    }
+                                });
                     }
                 }, null);
-                return true;
+                break;
 
             case VIEW_DETAILS_ID:
-                Dialog.displayDialog(AppView.this, getResources().getString(R.string.title_details), app.app.toString(), false);
-                return true;
+                Dialog.displayDialog(AppView.this, getString(R.string.title_details), app.app.toString(), false);
+                break;
 
             case HIDE_APP_ID:
-                if (item.isChecked()) {
-                    // Transitioning hidden to shown
+                if (app.isHidden) {
                     hiddenAppIds.remove(app.app.getAppId());
-                }
-                else {
-                    // Transitioning shown to hidden
+                } else {
                     hiddenAppIds.add(app.app.getAppId());
                 }
                 updateHiddenApps(false);
-                return true;
+                break;
 
             case CREATE_SHORTCUT_ID:
-                ImageView appImageView = info.targetView.findViewById(R.id.grid_image);
-                Bitmap appBits = ((BitmapDrawable)appImageView.getDrawable()).getBitmap();
+                ImageView appImageView = itemView.findViewById(R.id.grid_image);
+                Bitmap appBits = ((BitmapDrawable) appImageView.getDrawable()).getBitmap();
                 if (!shortcutHelper.createPinnedGameShortcut(computer, app.app, appBits)) {
-                    Toast.makeText(AppView.this, getResources().getString(R.string.unable_to_pin_shortcut), Toast.LENGTH_LONG).show();
+                    Toast.makeText(AppView.this, getString(R.string.unable_to_pin_shortcut), Toast.LENGTH_LONG).show();
                 }
-                return true;
+                break;
 
             default:
-                return super.onContextItemSelected(item);
+                break;
         }
     }
 
@@ -632,16 +635,21 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                                     long id) {
                 AppObject app = (AppObject) appGridAdapter.getItem(pos);
 
-                // Only open the context menu if something is running, otherwise start it
                 if (lastRunningAppId != 0) {
-                    openContextMenu(arg1);
+                    showAppOptionsMenu(pos, arg1);
                 } else {
                     ServerHelper.doStart(AppView.this, app.app, computer, managerBinder);
                 }
             }
         });
+        listView.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            @Override
+            public boolean onItemLongClick(AdapterView<?> parent, View view, int position, long id) {
+                showAppOptionsMenu(position, view);
+                return true;
+            }
+        });
         UiHelper.applyStatusBarPadding(listView);
-        registerForContextMenu(listView);
         listView.requestFocus();
     }
 

@@ -1,15 +1,16 @@
 apply plugin: 'com.android.application'
 
 android {
-    ndkVersion "27.0.12077973"
+    ndkVersion "25.2.9519653"
+    buildToolsVersion "36.1.0"
 
-    compileSdk 34
+    compileSdk 36
 
     namespace 'com.limelight'
 
     defaultConfig {
         minSdk 21
-        targetSdk 34
+        targetSdk 36
 
         versionName "12.1"
         versionCode = 314
@@ -82,13 +83,17 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix ".debug"
-            resValue "string", "app_label", "Moonlight (Debug)"
-            resValue "string", "app_label_root", "Moonlight (Root Debug)"
+            resValue "string", "app_label", "moonlight for jmgo (Debug)"
+            resValue "string", "app_label_root", "moonlight for jmgo (Root Debug)"
 
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
         release {
+            // Local / unofficial builds: sign with debug keystore so `adb install` works.
+            // Official Play releases must replace this with a release keystore.
+            signingConfig signingConfigs.debug
+
             // To whomever is releasing/using an APK in release mode with
             // Moonlight's official application ID, please stop. I see every
             // single one of your crashes in my Play Console and it makes
@@ -120,8 +125,8 @@ android {
             //
             // TL;DR: Leave the following line alone!
             applicationIdSuffix ".unofficial"
-            resValue "string", "app_label", "Moonlight"
-            resValue "string", "app_label_root", "Moonlight (Root)"
+            resValue "string", "app_label", "moonlight for jmgo"
+            resValue "string", "app_label_root", "moonlight for jmgo (Root)"
 
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
