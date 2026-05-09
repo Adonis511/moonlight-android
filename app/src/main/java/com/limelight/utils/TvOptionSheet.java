@@ -43,6 +43,8 @@ public final class TvOptionSheet {
      * @param messageOrNull optional body text (hidden if null/empty)
      * @param cancelTextOrNull optional cancel row (hidden if null/empty)
      * @param onDismiss invoked after the overlay is removed (cancel, back, or after an option runs)
+     * @param consumeBackWithoutClosing when true, BACK is eaten and does not dismiss (matches non-cancelable dialogs)
+     * @param highlightOptionIndex option row to mark as current selection ({@code >= 0}); {@code -1} for none
      */
     public static void show(final Activity activity,
             final CharSequence titleOrNull,
@@ -50,7 +52,9 @@ public final class TvOptionSheet {
             final CharSequence[] labels,
             final Runnable[] actions,
             final CharSequence cancelTextOrNull,
-            final Runnable onDismiss) {
+            final Runnable onDismiss,
+            final boolean consumeBackWithoutClosing,
+            final int highlightOptionIndex) {
         if (activity == null || activity.isFinishing()) {
             return;
         }
@@ -107,6 +111,15 @@ public final class TvOptionSheet {
             }
         };
 
+        final View.OnKeyListener backConsumedOnly = new View.OnKeyListener() {
+            @Override
+            public boolean onKey(View v, int keyCode, KeyEvent event) {
+                return event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_BACK;
+            }
+        };
+
+        final View.OnKeyListener backListener = consumeBackWithoutClosing ? backConsumedOnly : backDismissesSheet;
+
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             Button b = new Button(activity);
@@ -115,7 +128,11 @@ public final class TvOptionSheet {
             b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
             b.setTextColor(0xFFFFFFFF);
             b.setMinHeight((int) (52 * density + 0.5f));
-            b.setBackgroundResource(R.drawable.tv_option_sheet_button);
+            if (highlightOptionIndex == i) {
+                b.setBackgroundResource(R.drawable.tv_option_sheet_button_selected);
+            } else {
+                b.setBackgroundResource(R.drawable.tv_option_sheet_button);
+            }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -124,7 +141,7 @@ public final class TvOptionSheet {
             }
             b.setLayoutParams(lp);
             b.setFocusable(true);
-            b.setOnKeyListener(backDismissesSheet);
+            b.setOnKeyListener(backListener);
             b.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -143,7 +160,7 @@ public final class TvOptionSheet {
             cancel.setVisibility(View.VISIBLE);
             cancel.setText(cancelTextOrNull);
             cancel.setFocusable(true);
-            cancel.setOnKeyListener(backDismissesSheet);
+            cancel.setOnKeyListener(backListener);
             cancel.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -156,23 +173,50 @@ public final class TvOptionSheet {
             cancel.setOnKeyListener(null);
         }
 
-        overlay.setOnKeyListener(backDismissesSheet);
+        overlay.setOnKeyListener(backListener);
 
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT);
         content.addView(overlay, params);
 
+        final int safeHighlight = (highlightOptionIndex >= 0 && highlightOptionIndex < labels.length)
+                ? highlightOptionIndex : -1;
+
         overlay.post(new Runnable() {
             @Override
             public void run() {
                 overlay.requestFocus();
                 if (container.getChildCount() > 0) {
-                    container.getChildAt(0).requestFocus();
+                    int focusIdx = safeHighlight >= 0 ? safeHighlight : 0;
+                    container.getChildAt(focusIdx).requestFocus();
                 } else if (showCancel) {
                     cancel.requestFocus();
                 }
             }
         });
+    }
+
+    public static void show(final Activity activity,
+            final CharSequence titleOrNull,
+            final CharSequence messageOrNull,
+            final CharSequence[] labels,
+            final Runnable[] actions,
+            final CharSequence cancelTextOrNull,
+            final Runnable onDismiss,
+            final boolean consumeBackWithoutClosing) {
+        show(activity, titleOrNull, messageOrNull, labels, actions, cancelTextOrNull, onDismiss,
+                consumeBackWithoutClosing, -1);
+    }
+
+    /** Same as {@link #show(Activity, CharSequence, CharSequence, CharSequence[], Runnable[], CharSequence, Runnable, boolean, int)} with {@code consumeBackWithoutClosing == false} and no highlight. */
+    public static void show(final Activity activity,
+            final CharSequence titleOrNull,
+            final CharSequence messageOrNull,
+            final CharSequence[] labels,
+            final Runnable[] actions,
+            final CharSequence cancelTextOrNull,
+            final Runnable onDismiss) {
+        show(activity, titleOrNull, messageOrNull, labels, actions, cancelTextOrNull, onDismiss, false, -1);
     }
 }

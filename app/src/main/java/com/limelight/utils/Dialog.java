@@ -3,9 +3,6 @@ package com.limelight.utils;
 import java.util.ArrayList;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
-import android.widget.Button;
 
 import com.limelight.R;
 
@@ -15,33 +12,25 @@ public class Dialog implements Runnable {
     private final Activity activity;
     private final Runnable runOnDismiss;
 
-    private AlertDialog alert;
-
     private static final ArrayList<Dialog> rundownDialogs = new ArrayList<>();
 
-    private Dialog(Activity activity, String title, String message, Runnable runOnDismiss)
-    {
+    private Dialog(Activity activity, String title, String message, Runnable runOnDismiss) {
         this.activity = activity;
         this.title = title;
         this.message = message;
         this.runOnDismiss = runOnDismiss;
     }
 
-    public static void closeDialogs()
-    {
+    public static void closeDialogs() {
         synchronized (rundownDialogs) {
             for (Dialog d : rundownDialogs) {
-                if (d.alert.isShowing()) {
-                    d.alert.dismiss();
-                }
+                TvOptionSheet.dismiss(d.activity);
             }
-
             rundownDialogs.clear();
         }
     }
 
-    public static void displayDialog(final Activity activity, String title, String message, final boolean endAfterDismiss)
-    {
+    public static void displayDialog(final Activity activity, String title, String message, final boolean endAfterDismiss) {
         activity.runOnUiThread(new Dialog(activity, title, message, new Runnable() {
             @Override
             public void run() {
@@ -52,62 +41,55 @@ public class Dialog implements Runnable {
         }));
     }
 
-    public static void displayDialog(Activity activity, String title, String message, Runnable runOnDismiss)
-    {
+    public static void displayDialog(Activity activity, String title, String message, Runnable runOnDismiss) {
         activity.runOnUiThread(new Dialog(activity, title, message, runOnDismiss));
     }
 
     @Override
     public void run() {
-        // If we're dying, don't bother creating a dialog
-        if (activity.isFinishing())
+        if (activity.isFinishing()) {
             return;
-
-        alert = new AlertDialog.Builder(activity).create();
-
-        alert.setTitle(title);
-        alert.setMessage(message);
-        alert.setCancelable(false);
-        alert.setCanceledOnTouchOutside(false);
- 
-        alert.setButton(AlertDialog.BUTTON_POSITIVE, activity.getResources().getText(android.R.string.ok), new DialogInterface.OnClickListener() {
-              public void onClick(DialogInterface dialog, int which) {
-                  synchronized (rundownDialogs) {
-                      rundownDialogs.remove(Dialog.this);
-                      alert.dismiss();
-                  }
-
-                  runOnDismiss.run();
-              }
-        });
-        alert.setButton(AlertDialog.BUTTON_NEUTRAL, activity.getResources().getText(R.string.help), new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface dialog, int which) {
-                synchronized (rundownDialogs) {
-                    rundownDialogs.remove(Dialog.this);
-                    alert.dismiss();
-                }
-
-                runOnDismiss.run();
-
-                HelpLauncher.launchTroubleshooting(activity);
-            }
-        });
-        alert.setOnShowListener(new DialogInterface.OnShowListener(){
-
-            @Override
-            public void onShow(DialogInterface dialog) {
-                // Set focus to the OK button by default
-                Button button = alert.getButton(AlertDialog.BUTTON_POSITIVE);
-                button.setFocusable(true);
-                button.setFocusableInTouchMode(true);
-                button.requestFocus();
-            }
-        });
+        }
 
         synchronized (rundownDialogs) {
             rundownDialogs.add(this);
-            alert.show();
         }
-    }
 
+        final String okLabel = activity.getString(android.R.string.ok);
+        final String helpLabel = activity.getString(R.string.help);
+
+        final Runnable removeFromList = new Runnable() {
+            @Override
+            public void run() {
+                synchronized (rundownDialogs) {
+                    rundownDialogs.remove(Dialog.this);
+                }
+            }
+        };
+
+        Runnable onOk = new Runnable() {
+            @Override
+            public void run() {
+                removeFromList.run();
+                runOnDismiss.run();
+            }
+        };
+
+        Runnable onHelp = new Runnable() {
+            @Override
+            public void run() {
+                removeFromList.run();
+                runOnDismiss.run();
+                HelpLauncher.launchTroubleshooting(activity);
+            }
+        };
+
+        TvOptionSheet.show(activity, title, message,
+                new String[]{okLabel, helpLabel},
+                new Runnable[]{onOk, onHelp},
+                null,
+                null,
+                true,
+                -1);
+    }
 }
